@@ -1,0 +1,10 @@
+# Public API and pytest fixtures are reached dynamically.
+_.call_register  # unused method (60% confidence)
+_.call_login  # unused method (60% confidence)
+_.Client  # public API class (60% confidence)
+_.ping  # interface method (60% confidence)
+_.get_account_manager  # test-only accessor (60% confidence)
+_.NO_USER_INCORRECT_PASSWORD_RESPONSE  # public response constant (60% confidence)
+_.UNDEFINED_ERROR_RESPONSE  # public response constant (60% confidence)
+_.INCORRECT_SESSION_RESPONSE  # public response constant (60% confidence)
+_.server_for_tests  # pytest fixture (60% confidence)

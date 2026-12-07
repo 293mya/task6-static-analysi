@@ -1,0 +1,6 @@
+.venv/
+.pytest_cache/
+.idea/
+__pycache__/
+*.pyc
+static-analysis-report.md
