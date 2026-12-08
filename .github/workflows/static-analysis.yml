@@ -12,35 +12,45 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
       - name: Install dependencies
         run: |
+          python -m venv .venv
+          source .venv/bin/activate
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
-          pip install -r requirements-dev.txt
+          python -m pip install -r requirements.txt -r requirements-dev.txt
       - name: Run checks and create report
         shell: bash
         run: |
-          set -euo pipefail
+          set -uo pipefail
+          source .venv/bin/activate
           report=static-analysis-report.md
+          status=0
           echo '# Static analysis report' > "$report"
           run_check() {
             title="$1"; shift
             printf '\n## %s\n\n```text\n' "$title" >> "$report"
-            "$@" 2>&1 | tee -a "$report"
+            if "$@" 2>&1 | tee -a "$report"; then
+              printf '\nResult: passed\n' >> "$report"
+            else
+              printf '\nResult: failed\n' >> "$report"
+              status=1
+            fi
             printf '\n```\n' >> "$report"
           }
-          run_check 'black' black --check --diff --no-cache src
-          run_check 'flake8' flake8 src --extend-ignore=CCR001
-          run_check 'Cognitive complexity' flake8 src --max-cognitive-complexity=7 --select=CCR001
-          run_check 'pyrefly' pyrefly check
-          run_check 'vulture' vulture src vulture_whitelist.py
-          run_check 'bandit' bandit -r src
-          run_check 'pytest' pytest -q
+          run_check 'black' python -m black --check --diff --no-cache src
+          run_check 'flake8' python -m flake8 src --extend-ignore=CCR001
+          run_check 'Cognitive complexity' python -m flake8 src --max-cognitive-complexity=7 --select=CCR001
+          run_check 'pyrefly' python -m pyrefly check
+          run_check 'vulture' python -m vulture src vulture_whitelist.py
+          run_check 'bandit' python -m bandit -r src
+          run_check 'pytest' python -m pytest -q
+          exit "$status"
       - name: Upload report
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: static-analysis-report
