@@ -29,19 +29,27 @@ bandit -r src
 pytest -q
 ```
 
-Без Java 17 можно проверить независимые от сервера тесты:
+Основной набор CI не зависит от Java-сервера и запускается так:
 
 ```bash
-pytest -q tests/ru/hse/client/TestServerless*.py
+pytest -q -m "not system"
+```
+
+Системные тесты помечены `system`; запускайте их отдельно только при доступной
+Java 17:
+
+```bash
+pytest -q -m system
 ```
 
 ## Что проверяет CI
 
 Workflow `.github/workflows/static-analysis.yml` запускает Black, Flake8,
-проверку когнитивной сложности, Pyrefly, Vulture, Bandit и pytest. Вывод всех
-команд записывается в artifact `static-analysis-report`, в том числе если одна
-из проверок завершилась ошибкой. Это позволяет увидеть первопричину сбоя без
-повторного запуска.
+проверку когнитивной сложности, Pyrefly, Vulture, Bandit и unit/regression
+тесты. Системные тесты с Java-сервером отделены маркером `system`, поскольку
+они проверяют внешний процесс, а не статический анализ. Вывод всех команд
+записывается в artifact `static-analysis-report`, в том числе если одна из
+проверок завершилась ошибкой.
 
 ## Содержимое
 

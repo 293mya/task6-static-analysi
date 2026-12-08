@@ -20,6 +20,7 @@ def _wait_port(host: str, port: int, timeout_s: float = 10.0) -> None:
     raise RuntimeError(f"Server did not start on {host}:{port} within {timeout_s}s")
 
 
+@pytest.mark.system
 class TestServerClientSystem:
     @pytest.fixture(scope="module", autouse=True)
     def server_for_tests(self):

@@ -47,7 +47,7 @@ jobs:
           run_check 'pyrefly' python -m pyrefly check
           run_check 'vulture' python -m vulture src vulture_whitelist.py
           run_check 'bandit' python -m bandit -r src
-          run_check 'pytest' python -m pytest -q
+          run_check 'pytest (unit and regression)' python -m pytest -q -m 'not system'
           exit "$status"
       - name: Upload report
         if: always()
