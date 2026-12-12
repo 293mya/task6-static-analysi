@@ -4,4 +4,4 @@ flake8-cognitive-complexity==0.1.0
 pyrefly==1.5.2
 vulture==2.16
 bandit==1.9.4
-types-requests
+types-requests==2.32.4.20250913

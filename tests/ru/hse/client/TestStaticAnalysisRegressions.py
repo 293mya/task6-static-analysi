@@ -3,6 +3,7 @@ from unittest.mock import Mock, patch
 import requests
 
 from ru.hse.OperationResponse import OperationResponse
+from ru.hse.client.AccountManager import AccountManager
 from ru.hse.client.ApiClient import ApiClient
 
 
@@ -41,3 +42,36 @@ class TestStaticAnalysisRegressions:
         response = client.login("student", "password")
 
         assert response.code == OperationResponse.UNDEFINED_ERROR
+
+    @patch("ru.hse.client.ApiClient.requests.get")
+    def test_ping_retries_and_defaults_to_https(self, get: Mock):
+        get.side_effect = [requests.Timeout("slow"), Mock(ok=False), Mock(ok=True)]
+
+        assert ApiClient("https://example.test").ping("status.example.test", 2)
+
+        assert get.call_count == 3
+        get.assert_called_with(
+            "https://status.example.test", timeout=ApiClient.REQUEST_TIMEOUT_SECONDS
+        )
+
+    def test_invalid_encoded_body_is_reported_as_incorrect_response(self):
+        response = OperationResponse.from_string("0|2|not-base64!")
+
+        assert response.code == OperationResponse.INCORRECT_RESPONSE
+
+    def test_authentication_network_call_does_not_hold_accounts_lock(self):
+        auth_source = Mock()
+        data_source = Mock()
+        manager = AccountManager(auth_source, data_source)
+
+        def check_lock(login: str, password: str) -> OperationResponse:
+            assert manager.accounts_lock.acquire(blocking=False)
+            manager.accounts_lock.release()
+            return OperationResponse(OperationResponse.SUCCEED, 42)
+
+        auth_source.login.side_effect = check_lock
+
+        account = manager.login("student", "password")
+
+        assert account is not None
+        assert account.get_active_session() == 42

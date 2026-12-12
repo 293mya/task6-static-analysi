@@ -48,6 +48,7 @@ jobs:
           run_check 'vulture' python -m vulture src vulture_whitelist.py
           run_check 'bandit' python -m bandit -r src
           run_check 'pytest (unit and regression)' python -m pytest -q -m 'not system'
+          run_check 'pytest (Java 17 system)' python -m pytest -q -m system
           exit "$status"
       - name: Upload report
         if: always()

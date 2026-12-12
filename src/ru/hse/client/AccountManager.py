@@ -49,10 +49,21 @@ class AccountManager:
                     )
                 )
                 return None
-            response = getattr(self.server_auth_data, method)(
-                login, self.get_encoded_password(password)
-            )
-            result = self._account_from_response(login, response)
+        # The remote call must not hold accounts_lock: a slow server must not
+        # block unrelated reads, logouts, or exception reporting.
+        response = getattr(self.server_auth_data, method)(
+            login, self.get_encoded_password(password)
+        )
+        result = self._account_from_response(login, response)
+        with self.accounts_lock:
+            if login in self.active_accounts:
+                session = self.active_accounts[login].get_active_session()
+                self.register_exception(
+                    OperationException(
+                        OperationResponse(OperationResponse.ALREADY_LOGGED, session)
+                    )
+                )
+                return None
             if result is not None:
                 self.active_accounts[login] = result
             else:
@@ -100,17 +111,19 @@ class AccountManager:
             return False
         with self.accounts_lock:
             cached = self.active_accounts.get(account.get_login())
-            if cached is None:
-                self.register_exception(
-                    OperationException(OperationResponse(OperationResponse.NOT_LOGGED))
-                )
-                return False
-            response = self.call_logout(cached)
-            if response.code == OperationResponse.SUCCEED:
-                del self.active_accounts[account.get_login()]
-                return True
-            self.register_exception(OperationException(response))
+        if cached is None:
+            self.register_exception(
+                OperationException(OperationResponse(OperationResponse.NOT_LOGGED))
+            )
             return False
+        response = self.call_logout(cached)
+        if response.code == OperationResponse.SUCCEED:
+            with self.accounts_lock:
+                if self.active_accounts.get(account.get_login()) is cached:
+                    del self.active_accounts[account.get_login()]
+            return True
+        self.register_exception(OperationException(response))
+        return False
 
     def register_exception(self, exception: OperationException) -> None:
         with self.exceptions_lock:

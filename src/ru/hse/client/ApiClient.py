@@ -1,4 +1,5 @@
 from typing import Any
+from urllib.parse import urlsplit
 
 import requests
 
@@ -36,14 +37,15 @@ class ApiClient(IAccountDataSource, IAuthorizationSource):
         return self._post("/account/logout", login=login, session=active_session)
 
     def ping(self, host: str, retry_count: int) -> bool:
-        del retry_count
-        try:
-            response = requests.get(
-                f"http://{host}", timeout=self.REQUEST_TIMEOUT_SECONDS
-            )
-        except requests.RequestException:
-            return False
-        return response.ok
+        attempts = max(1, retry_count + 1)
+        url = self._ping_url(host)
+        for _ in range(attempts):
+            try:
+                if requests.get(url, timeout=self.REQUEST_TIMEOUT_SECONDS).ok:
+                    return True
+            except requests.RequestException:
+                continue
+        return False
 
     def _post(self, path: str, **payload: Any) -> OperationResponse:
         try:
@@ -58,3 +60,11 @@ class ApiClient(IAccountDataSource, IAuthorizationSource):
             return OperationResponse(OperationResponse.CONNECTION_ERROR, str(error))
         except requests.RequestException as error:
             return OperationResponse(OperationResponse.UNDEFINED_ERROR, str(error))
+        except ValueError as error:
+            return OperationResponse(OperationResponse.INCORRECT_RESPONSE, str(error))
+
+    @staticmethod
+    def _ping_url(host: str) -> str:
+        """Use HTTPS unless the caller explicitly supplies an HTTP(S) URL."""
+        parts = urlsplit(host)
+        return host if parts.scheme in {"http", "https"} else f"https://{host}"

@@ -29,14 +29,13 @@ bandit -r src
 pytest -q
 ```
 
-Основной набор CI не зависит от Java-сервера и запускается так:
+Набор unit/regression-тестов без Java-сервера можно запустить отдельно:
 
 ```bash
 pytest -q -m "not system"
 ```
 
-Системные тесты помечены `system`; запускайте их отдельно только при доступной
-Java 17:
+Системные тесты помечены `system`; для них требуется Java 17:
 
 ```bash
 pytest -q -m system
@@ -45,11 +44,12 @@ pytest -q -m system
 ## Что проверяет CI
 
 Workflow `.github/workflows/static-analysis.yml` запускает Black, Flake8,
-проверку когнитивной сложности, Pyrefly, Vulture, Bandit и unit/regression
-тесты. Системные тесты с Java-сервером отделены маркером `system`, поскольку
-они проверяют внешний процесс, а не статический анализ. Вывод всех команд
-записывается в artifact `static-analysis-report`, в том числе если одна из
-проверок завершилась ошибкой.
+проверку когнитивной сложности, Pyrefly, Vulture, Bandit, unit/regression
+тесты и оба системных теста с приложенным Java-сервером. Java 17 задаётся в
+workflow; те же версии указаны в `.python-version` и `.java-version`. Вывод
+каждой команды записывается в artifact `static-analysis-report`, в том числе
+если одна из проверок завершилась ошибкой. Job завершается ошибкой, если
+завершилась ошибкой хотя бы одна проверка.
 
 ## Содержимое
 
