@@ -2,9 +2,9 @@ import os
 import time
 import socket
 import pytest
+from uuid import uuid4
 from subprocess import Popen, PIPE
 from pathlib import Path
-from random import randint
 
 from ru.hse.client.Client import Client
 
@@ -70,8 +70,7 @@ class TestServerClientSystem:
 
     def test_client_register_success(self):
         # arrange
-        rand_value = randint(0, 2000)
-        login = f"loginRegisterCorrect_{rand_value}"
+        login = f"loginRegisterCorrect_{uuid4().hex}"
 
         # act
         account = self.client.register(login, "somePassword")
@@ -84,8 +83,7 @@ class TestServerClientSystem:
 
     def test_client_login_success(self):
         # arrange
-        rand_value = randint(0, 2000)
-        login = f"loginCorrectForRelogin_{rand_value}"
+        login = f"loginCorrectForRelogin_{uuid4().hex}"
         account = self.client.register(login, "somePassword")
         self.client.logout(account)
 

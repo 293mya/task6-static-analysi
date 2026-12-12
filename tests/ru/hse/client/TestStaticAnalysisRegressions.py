@@ -1,3 +1,5 @@
+import base64
+from threading import Event, Thread
 from unittest.mock import Mock, patch
 
 import requests
@@ -59,6 +61,27 @@ class TestStaticAnalysisRegressions:
 
         assert response.code == OperationResponse.INCORRECT_RESPONSE
 
+    def test_legacy_java_long_is_decoded_without_object_deserialization(self):
+        java_long = (
+            b"\xac\xed\x00\x05sr\x00\x0ejava.lang.Long;\x8b\xe4\x90\xcc\x8f#\xdf\x02\x00\x01"
+            b"J\x00\x05valuexr\x00\x10java.lang.Number\x86\xac\x95\x1d\x0b\x94\xe0\x8b"
+            b"\x02\x00\x00xp\x00\x00\x00\x00\x00\x00\x00*"
+        )
+        encoded = base64.b64encode(java_long).decode("ascii")
+
+        response = OperationResponse.from_string(f"0|2|{encoded}")
+
+        assert response.code == OperationResponse.SUCCEED
+        assert response.body == 42
+
+    def test_legacy_response_larger_than_limit_is_rejected(self):
+        payload = b"\xac\xed\x00\x05java.lang.Long" + b"x" * 257
+        encoded = base64.b64encode(payload).decode("ascii")
+
+        response = OperationResponse.from_string(f"0|2|{encoded}")
+
+        assert response.code == OperationResponse.INCORRECT_RESPONSE
+
     def test_authentication_network_call_does_not_hold_accounts_lock(self):
         auth_source = Mock()
         data_source = Mock()
@@ -75,3 +98,30 @@ class TestStaticAnalysisRegressions:
 
         assert account is not None
         assert account.get_active_session() == 42
+
+    def test_second_login_waits_for_first_login_of_same_account(self):
+        auth_source = Mock()
+        manager = AccountManager(auth_source, Mock())
+        first_request_started = Event()
+        finish_first_request = Event()
+        accounts = []
+
+        def delayed_login(login: str, password: str) -> OperationResponse:
+            first_request_started.set()
+            assert finish_first_request.wait(timeout=1)
+            return OperationResponse(OperationResponse.SUCCEED, 42)
+
+        auth_source.login.side_effect = delayed_login
+        first = Thread(target=lambda: accounts.append(manager.login("student", "pw")))
+        second = Thread(target=lambda: accounts.append(manager.login("student", "pw")))
+
+        first.start()
+        assert first_request_started.wait(timeout=1)
+        second.start()
+        assert auth_source.login.call_count == 1
+        finish_first_request.set()
+        first.join(timeout=1)
+        second.join(timeout=1)
+
+        assert auth_source.login.call_count == 1
+        assert sum(account is not None for account in accounts) == 1

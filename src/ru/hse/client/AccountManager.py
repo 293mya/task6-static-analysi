@@ -1,6 +1,6 @@
 from collections import deque
-from threading import Lock
-from typing import Deque, Dict, Optional
+from threading import Condition, Lock
+from typing import Deque, Dict, Optional, Set
 
 from ru.hse.Account import Account
 from ru.hse.IAccountDataSource import IAccountDataSource
@@ -19,7 +19,8 @@ class AccountManager:
         self.server_accounts_data = data_source
         self.exceptions_list: Deque[OperationException] = deque()
         self.active_accounts: Dict[str, Account] = {}
-        self.accounts_lock = Lock()
+        self.accounts_lock = Condition(Lock())
+        self.authentication_in_progress: Set[str] = set()
         self.exceptions_lock = Lock()
 
     @staticmethod
@@ -41,6 +42,8 @@ class AccountManager:
             )
             return None
         with self.accounts_lock:
+            while login in self.authentication_in_progress:
+                self.accounts_lock.wait()
             if login in self.active_accounts:
                 session = self.active_accounts[login].get_active_session()
                 self.register_exception(
@@ -49,26 +52,24 @@ class AccountManager:
                     )
                 )
                 return None
+            self.authentication_in_progress.add(login)
         # The remote call must not hold accounts_lock: a slow server must not
         # block unrelated reads, logouts, or exception reporting.
-        response = getattr(self.server_auth_data, method)(
-            login, self.get_encoded_password(password)
-        )
-        result = self._account_from_response(login, response)
-        with self.accounts_lock:
-            if login in self.active_accounts:
-                session = self.active_accounts[login].get_active_session()
-                self.register_exception(
-                    OperationException(
-                        OperationResponse(OperationResponse.ALREADY_LOGGED, session)
-                    )
-                )
-                return None
-            if result is not None:
-                self.active_accounts[login] = result
-            else:
-                self.register_exception(OperationException(response))
-            return result
+        try:
+            response = getattr(self.server_auth_data, method)(
+                login, self.get_encoded_password(password)
+            )
+            result = self._account_from_response(login, response)
+            with self.accounts_lock:
+                if result is not None:
+                    self.active_accounts[login] = result
+                else:
+                    self.register_exception(OperationException(response))
+                return result
+        finally:
+            with self.accounts_lock:
+                self.authentication_in_progress.remove(login)
+                self.accounts_lock.notify_all()
 
     def _account_from_response(
         self, login: str, response: OperationResponse
