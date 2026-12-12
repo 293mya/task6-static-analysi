@@ -1,3 +1,4 @@
+from ipaddress import ip_address
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -12,7 +13,7 @@ class ApiClient(IAccountDataSource, IAuthorizationSource):
     REQUEST_TIMEOUT_SECONDS = 10
 
     def __init__(self, url: str) -> None:
-        self.connection_uri = url.rstrip("/")
+        self.connection_uri = self._validate_url(url).rstrip("/")
 
     def withdraw(self, login: str, session: int, balance: float) -> OperationResponse:
         return self._post(
@@ -65,6 +66,31 @@ class ApiClient(IAccountDataSource, IAuthorizationSource):
 
     @staticmethod
     def _ping_url(host: str) -> str:
-        """Use HTTPS unless the caller explicitly supplies an HTTP(S) URL."""
+        """Return a permitted status URL, defaulting an unschemed host to HTTPS."""
         parts = urlsplit(host)
-        return host if parts.scheme in {"http", "https"} else f"https://{host}"
+        url = host if parts.scheme else f"https://{host}"
+        return ApiClient._validate_url(url)
+
+    @staticmethod
+    def _validate_url(url: str) -> str:
+        """Allow HTTPS endpoints and HTTP only for a loopback test server."""
+        parts = urlsplit(url)
+        if parts.scheme == "https" and parts.hostname and not parts.username:
+            return url
+        if (
+            parts.scheme == "http"
+            and parts.hostname
+            and not parts.username
+            and ApiClient._is_loopback_host(parts.hostname)
+        ):
+            return url
+        raise ValueError("API URLs must use HTTPS, except HTTP loopback test servers")
+
+    @staticmethod
+    def _is_loopback_host(hostname: str) -> bool:
+        if hostname.lower() == "localhost":
+            return True
+        try:
+            return ip_address(hostname).is_loopback
+        except ValueError:
+            return False

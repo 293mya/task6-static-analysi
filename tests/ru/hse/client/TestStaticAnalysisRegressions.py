@@ -1,12 +1,33 @@
 import base64
+import struct
 from threading import Event, Thread
 from unittest.mock import Mock, patch
 
 import requests
+import pytest
 
 from ru.hse.OperationResponse import OperationResponse
 from ru.hse.client.AccountManager import AccountManager
 from ru.hse.client.ApiClient import ApiClient
+
+
+def _java_boxed_number(class_name: bytes, field_type: bytes, value: bytes) -> bytes:
+    serial_uids = {
+        b"java.lang.Long": b";\x8b\xe4\x90\xcc\x8f#\xdf",
+        b"java.lang.Integer": b"\x12\xe2\xa0\xa4\xf7\x81\x878",
+        b"java.lang.Double": b"\x80\xb3\xc2J)k\xfb\x04",
+    }
+    return (
+        b"\xac\xed\x00\x05sr"
+        + len(class_name).to_bytes(2, "big")
+        + class_name
+        + serial_uids[class_name]
+        + b"\x02\x00\x01"
+        + field_type
+        + b"\x00\x05valuexr\x00\x10java.lang.Number"
+        + b"\x86\xac\x95\x1d\x0b\x94\xe0\x8b\x02\x00\x00xp"
+        + value
+    )
 
 
 class TestStaticAnalysisRegressions:
@@ -56,31 +77,69 @@ class TestStaticAnalysisRegressions:
             "https://status.example.test", timeout=ApiClient.REQUEST_TIMEOUT_SECONDS
         )
 
+    def test_external_http_api_url_is_rejected(self):
+        with pytest.raises(ValueError, match="HTTPS"):
+            ApiClient("http://example.test")
+
+    def test_loopback_http_api_url_is_allowed_for_java_system_server(self):
+        client = ApiClient("http://127.0.0.1:7000/")
+
+        assert client.connection_uri == "http://127.0.0.1:7000"
+
+    def test_external_http_ping_url_is_rejected(self):
+        with pytest.raises(ValueError, match="HTTPS"):
+            ApiClient("https://example.test").ping("http://status.example.test", 0)
+
     def test_invalid_encoded_body_is_reported_as_incorrect_response(self):
         response = OperationResponse.from_string("0|2|not-base64!")
 
         assert response.code == OperationResponse.INCORRECT_RESPONSE
 
-    def test_legacy_java_long_is_decoded_without_object_deserialization(self):
-        java_long = (
-            b"\xac\xed\x00\x05sr\x00\x0ejava.lang.Long;\x8b\xe4\x90\xcc\x8f#\xdf\x02\x00\x01"
-            b"J\x00\x05valuexr\x00\x10java.lang.Number\x86\xac\x95\x1d\x0b\x94\xe0\x8b"
-            b"\x02\x00\x00xp\x00\x00\x00\x00\x00\x00\x00*"
-        )
-        encoded = base64.b64encode(java_long).decode("ascii")
-
-        response = OperationResponse.from_string(f"0|2|{encoded}")
-
-        assert response.code == OperationResponse.SUCCEED
-        assert response.body == 42
-
-    def test_legacy_response_larger_than_limit_is_rejected(self):
-        payload = b"\xac\xed\x00\x05java.lang.Long" + b"x" * 257
+    @pytest.mark.parametrize(
+        ("payload", "expected"),
+        [
+            (
+                _java_boxed_number(
+                    b"java.lang.Long", b"J", (42).to_bytes(8, "big", signed=True)
+                ),
+                42,
+            ),
+            (
+                _java_boxed_number(
+                    b"java.lang.Integer", b"I", (-42).to_bytes(4, "big", signed=True)
+                ),
+                -42,
+            ),
+            (
+                _java_boxed_number(b"java.lang.Double", b"D", struct.pack(">d", 12.5)),
+                12.5,
+            ),
+        ],
+    )
+    def test_legacy_java_numbers_are_decoded_without_object_deserialization(
+        self, payload: bytes, expected: float
+    ):
         encoded = base64.b64encode(payload).decode("ascii")
 
         response = OperationResponse.from_string(f"0|2|{encoded}")
 
-        assert response.code == OperationResponse.INCORRECT_RESPONSE
+        assert response.code == OperationResponse.SUCCEED
+        assert response.body == expected
+
+    @pytest.mark.parametrize(
+        "payload",
+        [
+            b"\x00\x00\x00\x00",
+            _java_boxed_number(b"java.lang.Long", b"J", b"\x00" * 8).replace(
+                b"java.lang.Long", b"java.lang.Date", 1
+            ),
+            _java_boxed_number(b"java.lang.Long", b"J", b"\x00" * 8)[:-1],
+            b"\xac\xed\x00\x05" + b"x" * 253,
+        ],
+    )
+    def test_invalid_legacy_streams_are_rejected(self, payload: bytes):
+        with pytest.raises(ValueError, match="unsupported legacy response"):
+            OperationResponse._decode_legacy_number(payload)
 
     def test_authentication_network_call_does_not_hold_accounts_lock(self):
         auth_source = Mock()

@@ -6,6 +6,20 @@ from typing import Any, ClassVar
 
 
 class OperationResponse:
+    _JAVA_STREAM_HEADER = b"\xac\xed\x00\x05"
+    _TC_OBJECT = 0x73
+    _TC_CLASSDESC = 0x72
+    _TC_ENDBLOCKDATA = 0x78
+    _TC_NULL = 0x70
+    _JAVA_NUMBER_CLASS = b"java.lang.Number"
+    _JAVA_NUMBER_UID = b"\x86\xac\x95\x1d\x0b\x94\xe0\x8b"
+    _JAVA_NUMBER_FLAGS = 0x02
+    _JAVA_NUMBER_SPECS = {
+        b"java.lang.Long": (b";\x8b\xe4\x90\xcc\x8f#\xdf", b"J", 8),
+        b"java.lang.Integer": (b"\x12\xe2\xa0\xa4\xf7\x81\x878", b"I", 4),
+        b"java.lang.Double": (b"\x80\xb3\xc2J)k\xfb\x04", b"D", 8),
+    }
+    _MAX_LEGACY_STREAM_BYTES = 256
     SUCCEED = 0
     ALREADY_LOGGED = 1
     NOT_LOGGED = 2
@@ -106,23 +120,90 @@ class OperationResponse:
         a bounded Java-serialization stream containing a Long, Integer, or
         Double and reads its terminal primitive field.
         """
-        if not data.startswith(b"\xac\xed\x00\x05") or len(data) > 256:
+        if len(data) > OperationResponse._MAX_LEGACY_STREAM_BYTES:
             raise ValueError("unsupported legacy response")
-        for class_name, byte_count in (
-            (b"java.lang.Long", 8),
-            (b"java.lang.Integer", 4),
-            (b"java.lang.Double", 8),
-        ):
-            if class_name in data and len(data) >= byte_count:
-                return OperationResponse._decode_legacy_value(class_name, data)
-        raise ValueError("unsupported legacy response")
+        offset = 0
+        try:
+            offset = OperationResponse._expect(
+                data, offset, OperationResponse._JAVA_STREAM_HEADER
+            )
+            offset = OperationResponse._expect_byte(
+                data, offset, OperationResponse._TC_OBJECT
+            )
+            offset = OperationResponse._expect_byte(
+                data, offset, OperationResponse._TC_CLASSDESC
+            )
+            class_name, offset = OperationResponse._read_utf(data, offset)
+            spec = OperationResponse._JAVA_NUMBER_SPECS.get(class_name)
+            if spec is None:
+                raise ValueError("unsupported legacy response")
+            serial_uid, field_type, value_size = spec
+            offset = OperationResponse._expect(data, offset, serial_uid)
+            offset = OperationResponse._expect_byte(
+                data, offset, OperationResponse._JAVA_NUMBER_FLAGS
+            )
+            offset = OperationResponse._expect(data, offset, b"\x00\x01")
+            offset = OperationResponse._expect(data, offset, field_type)
+            field_name, offset = OperationResponse._read_utf(data, offset)
+            if field_name != b"value":
+                raise ValueError("unsupported legacy response")
+            offset = OperationResponse._expect_byte(
+                data, offset, OperationResponse._TC_ENDBLOCKDATA
+            )
+            offset = OperationResponse._expect_byte(
+                data, offset, OperationResponse._TC_CLASSDESC
+            )
+            superclass, offset = OperationResponse._read_utf(data, offset)
+            if superclass != OperationResponse._JAVA_NUMBER_CLASS:
+                raise ValueError("unsupported legacy response")
+            offset = OperationResponse._expect(
+                data, offset, OperationResponse._JAVA_NUMBER_UID
+            )
+            offset = OperationResponse._expect_byte(
+                data, offset, OperationResponse._JAVA_NUMBER_FLAGS
+            )
+            offset = OperationResponse._expect(data, offset, b"\x00\x00")
+            offset = OperationResponse._expect_byte(
+                data, offset, OperationResponse._TC_ENDBLOCKDATA
+            )
+            offset = OperationResponse._expect_byte(
+                data, offset, OperationResponse._TC_NULL
+            )
+            value = data[offset : offset + value_size]
+            if len(value) != value_size or offset + value_size != len(data):
+                raise ValueError("unsupported legacy response")
+        except (IndexError, ValueError):
+            raise ValueError("unsupported legacy response") from None
+        return OperationResponse._decode_legacy_value(class_name, value)
+
+    @staticmethod
+    def _expect(data: bytes, offset: int, expected: bytes) -> int:
+        if data[offset : offset + len(expected)] != expected:
+            raise ValueError("unsupported legacy response")
+        return offset + len(expected)
+
+    @staticmethod
+    def _expect_byte(data: bytes, offset: int, expected: int) -> int:
+        if offset >= len(data) or data[offset] != expected:
+            raise ValueError("unsupported legacy response")
+        return offset + 1
+
+    @staticmethod
+    def _read_utf(data: bytes, offset: int) -> tuple[bytes, int]:
+        if offset + 2 > len(data):
+            raise ValueError("unsupported legacy response")
+        length = int.from_bytes(data[offset : offset + 2], byteorder="big")
+        start = offset + 2
+        end = start + length
+        if end > len(data):
+            raise ValueError("unsupported legacy response")
+        return data[start:end], end
 
     @staticmethod
     def _decode_legacy_value(class_name: bytes, data: bytes) -> Any:
         if class_name == b"java.lang.Double":
-            return struct.unpack(">d", data[-8:])[0]
-        byte_count = 8 if class_name == b"java.lang.Long" else 4
-        return int.from_bytes(data[-byte_count:], byteorder="big", signed=True)
+            return struct.unpack(">d", data)[0]
+        return int.from_bytes(data, byteorder="big", signed=True)
 
 
 OperationResponse.NO_USER_INCORRECT_PASSWORD_RESPONSE = OperationResponse(

@@ -41,8 +41,8 @@ jobs:
             fi
             printf '\n```\n' >> "$report"
           }
-          run_check 'black' python -m black --check --diff --no-cache src
-          run_check 'flake8' python -m flake8 src --extend-ignore=CCR001
+          run_check 'black (src and tests)' python -m black --check --diff --no-cache src tests
+          run_check 'flake8 (src and tests)' python -m flake8 src tests --extend-ignore=CCR001
           run_check 'Cognitive complexity' python -m flake8 src --max-cognitive-complexity=7 --select=CCR001
           run_check 'pyrefly' python -m pyrefly check
           run_check 'vulture' python -m vulture src vulture_whitelist.py

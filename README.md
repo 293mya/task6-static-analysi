@@ -20,8 +20,8 @@ source .venv/bin/activate
 python -m pip install --upgrade pip
 python -m pip install -r requirements.txt -r requirements-dev.txt
 
-black --check --diff --no-cache src
-flake8 src --extend-ignore=CCR001
+black --check --diff --no-cache src tests
+flake8 src tests --extend-ignore=CCR001
 flake8 src --max-cognitive-complexity=7 --select=CCR001
 pyrefly check
 vulture src vulture_whitelist.py
