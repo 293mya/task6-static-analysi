@@ -20,25 +20,25 @@ source .venv/bin/activate
 python -m pip install --upgrade pip
 python -m pip install -r requirements.txt -r requirements-dev.txt
 
-black --check --diff --no-cache src tests
-flake8 src tests --extend-ignore=CCR001
-flake8 src --max-cognitive-complexity=7 --select=CCR001
-pyrefly check
-vulture src vulture_whitelist.py
-bandit -r src
-pytest -q
+python -m black --check --diff --no-cache src tests
+python -m flake8 src tests --extend-ignore=E203,E501,CCR001
+python -m flake8 src --max-cognitive-complexity=7 --select=CCR001
+python -m pyrefly check
+python -m vulture src vulture_whitelist.py
+python -m bandit -r src
+python -m pytest -q
 ```
 
 Набор unit/regression-тестов без Java-сервера можно запустить отдельно:
 
 ```bash
-pytest -q -m "not system"
+python -m pytest -q -m "not system"
 ```
 
 Системные тесты помечены `system`; для них требуется Java 17:
 
 ```bash
-pytest -q -m system
+python -m pytest -q -m system
 ```
 
 ## Что проверяет CI
