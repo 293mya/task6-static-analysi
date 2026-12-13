@@ -66,6 +66,20 @@ class TestStaticAnalysisRegressions:
 
         assert response.code == OperationResponse.UNDEFINED_ERROR
 
+    @patch("ru.hse.client.ApiClient.requests.post")
+    def test_connection_error_becomes_connection_error(self, post: Mock):
+        post.side_effect = requests.ConnectionError("offline")
+        client = ApiClient("https://example.test")
+
+        response = client.login("student", "password")
+
+        assert response.code == OperationResponse.CONNECTION_ERROR
+        post.assert_called_once_with(
+            "https://example.test/login",
+            json={"login": "student", "password": "password"},
+            timeout=ApiClient.REQUEST_TIMEOUT_SECONDS,
+        )
+
     @patch("ru.hse.client.ApiClient.requests.get")
     def test_ping_retries_and_defaults_to_https(self, get: Mock):
         get.side_effect = [requests.Timeout("slow"), Mock(ok=False), Mock(ok=True)]
